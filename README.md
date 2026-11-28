@@ -1,356 +1,450 @@
 # CampusFest Growth OS
 
-**Risa Labs Growth APM — Challenge A: Attendee Growth.** This is a working growth-intelligence product and a 3-slide strategy deck. Both are built on `Attendee Dataset.xlsx`, and every number in either one is computed from that workbook at run time.
+**Risa Labs Growth APM assignment · Challenge A: Attendee Growth**
 
-| Deliverable | Location |
-|---|---|
-| Working product (React + TypeScript + Vite) | [`app/`](app/) |
-| 3-slide strategy deck: PDF | [`deliverables/CampusFest_Growth_Strategy_3_slides.pdf`](deliverables/CampusFest_Growth_Strategy_3_slides.pdf) |
-| 3-slide strategy deck: live HTML (same analytics code) | `app/deck.html` (open `/deck.html` on the dev server) |
-| Design reference (from the two selected decks) | [`docs/design-reference.md`](docs/design-reference.md) |
-| Screenshots | [`docs/screenshots/`](docs/screenshots/) |
-| Independent KPI check (pandas) | [`scripts/validate_workbook.py`](scripts/validate_workbook.py) |
-| Optional Supabase schema | [`supabase/schema.sql`](supabase/schema.sql) |
-| Source workbook (unchanged copy) | [`data/Attendee Dataset.xlsx`](data/) and `app/public/data/` |
+CampusFest Growth OS is a working analytics dashboard, campaign management tool and embedded growth analyst (chatbot) for a college festival's attendee-acquisition team. Every number in the product and in the 3-slide strategy deck is computed live from the supplied workbook, `Attendee Dataset.xlsx`. Nothing is typed in by hand.
 
-![Growth Overview](docs/screenshots/overview.png)
-
-More screens: [Analytics: funnel](docs/screenshots/analytics.png) · [campaigns](docs/screenshots/analytics-campaigns.png) · [cohorts](docs/screenshots/analytics-cohorts.png) · [strategy](docs/screenshots/analytics-strategy.png) · [Campaign Manager](docs/screenshots/campaigns.png) · [Growth Analyst](docs/screenshots/analyst.png) · [Data audit](docs/screenshots/data.png) · 900 px: [overview](docs/screenshots/overview-narrow.png), [analytics](docs/screenshots/analytics-narrow.png), [campaigns](docs/screenshots/campaigns-narrow.png), [analyst](docs/screenshots/analyst-narrow.png)
+- **Live product:** `https://campus-fest-growth-os.vercel.app/`
 
 ---
 
-## 1. Product overview
+## Contents
+1. [Problem and approach](#1-problem-and-approach)
+2. [Research: what the data says](#2-research-what-the-data-says)
+3. [Data sources](#3-data-sources)
+4. [Data cleaning and metric definitions](#4-data-cleaning-and-metric-definitions)
+5. [Detailed calculations](#5-detailed-calculations)
+6. [Assumptions](#6-assumptions)
+7. [Prioritization framework](#7-prioritization-framework)
+8. [The product](#8-the-product)
+9. [Growth Analyst (chatbot)](#9-growth-analyst-chatbot)
+10. [Setup instructions](#10-setup-instructions)
+11. [Tools used](#11-tools-used)
+12. [Testing and verification](#12-testing-and-verification)
+13. [Known limitations](#13-known-limitations)
 
-CampusFest Growth OS is the command centre an event-growth manager uses to answer five questions:
+---
 
-1. **Are we on track?** KPIs against the target version in force on the selected date, with a run-rate projection before the event.
-2. **Which audiences and campaigns produce valuable attendees?** Cost per *verified attendee*, not per click or registration.
-3. **Where do people drop off?** A cohort funnel from identified person to verified attendee, with anonymous awareness shown separately.
-4. **What should we do next?** Five prioritised opportunities. Each has measured evidence, labelled assumptions, an experiment design and scale / change / stop thresholds.
-5. **How do we execute?** Campaign Manager (plan, launch locally, log results, run experiments, track tasks) plus an embedded Growth Analyst that turns answers into actions after the user confirms them.
+## 1. Problem and approach
 
-**Application shell**
+**Challenge A:** maximise the number of people who **actually attend** the festival, within a limited budget.
 
-- **Left sidebar:** product name, event and dates, the four primary pages, a Strategy deck link, and a dataset block.
-- **Dataset block:** file name, rows, history range and storage location, plus **Import**, **Export** and **Audit**.
-- **Export options:** campaign performance CSV for the current filters, or a workspace JSON backup.
-- **Top bar:** breadcrumb, page title and description, and **Import workbook**.
-- **Shared filter row:** sticky on Overview and Analytics. Controls are phase, date range, campaign and channel. Phases are derived from the workbook: full period, each target plan, pre-event, event days, post-event.
-- **Filter context:** active-filter chips each have their own clear plus Clear all. The row also shows the reporting period and the target version in force.
+CampusFest 2025 is fictional. It ran on **12–13 April 2025**, with data covering **15 Jan – 20 Apr 2025** (Asia/Kolkata). Seven campaigns ran against a revised plan:
 
-| Screen | What it does |
-|---|---|
-| **Growth Overview** | A primary summary strip (verified visitors and registrations vs target, registration → attendance, cost per verified attendee) above six secondary metrics. Below that: acquisition pace, the funnel table, target attainment (step at the target revision), the **primary friction point**, the campaign ledger, channel contribution (spend share vs attendee share), and the recommended next action with Create task. Every metric has a definition on hover. |
-| **Acquisition Analytics** | Four URL-addressable tabs. **Funnel & Status:** funnel with a stage inspector (numerator, denominator, conversion, people lost, per-campaign split), anonymous awareness counts, cumulative progress vs target, daily status changes, status distribution. **Campaigns & Spend:** campaign matrix, quadrant decisions, conversion-rate table, spend-efficiency ranking, spend vs outcome share, channel comparison. **Cohorts & Quality:** engagement signals (did vs didn't), registration timing, attendance quality, recovery pools. **Prioritized Strategy:** baseline / base / range, ranked opportunities with evidence, assumptions and decision rules, proposed budget allocation, deprioritized ideas. |
-| **Campaign Manager** | A budget summary strip and a searchable, filterable table of workbook campaigns and local simulations (source, status, proposed budget, spend, key signal). Selecting a row opens a detail pane. The pane groups actions (Edit / Edit plan, Launch simulation, Pause / Resume, Complete, Archive / Restore, all confirmed) and shows observed performance, budget vs spend, target, experiment plan (hypothesis, leading indicator, scale and stop rules), linked experiments, and simulated results. Further tabs hold experiments, tasks and the activity log. |
-| **Growth Analyst** | A context panel shows the as-of date with presets, target in force, key observed metrics at that date, carried follow-up context, and the answer-engine status. Each answer is laid out as conclusion → supporting metrics → interpretation (observed / forecast or hypothesis / data limits) → recommended next step → source metrics. Any action that changes state needs confirmation. Suggested questions are grouped by topic. |
-| **Data audit** | Workbook audit (rows read, rows used, duplicates removed), data-quality findings and how each is handled, metric definitions, dated targets, workbook replacement, workspace reset. |
-
-UI design notes, the before/after inspection, and the reference patterns adapted are in [`docs/ui-redesign-notes.md`](docs/ui-redesign-notes.md).
-
-## 2. Problem statement
-
-CampusFest 2025 (fictional, 12–13 Apr 2025, data 15 Jan – 20 Apr 2025) is measured against a revised plan: 3,600 identified external people, 3,200 registrations, 2,200 unique external visitors and a ₹3,00,000 budget. The goal is to maximise **actual verified attendance** within that budget, not registrations or reach.
-
-## 3. Product strategy and key findings
-
-All figures are computed by the app and match the independent pandas check.
-
-| Metric (as of 20 Apr 2025, revised plan) | Actual | Target | Attainment |
+| Revised target (from 15 Mar 2025) | Target | Actual | Attainment |
 |---|---|---|---|
-| Identified external people | 3,625 | 3,600 | 100.7% |
-| Unique registrations | 2,800 | 3,200 | 87.5% |
-| Verified unique external visitors | 2,050 (1,925 registered + 125 walk-ins) | 2,200 | 93.2% |
-| Net marketing spend | ₹2,74,000 | ₹3,00,000 | 91.3% |
-| Registration conversion (reg ÷ identified) | 77.2% | | |
-| Registration → attendance | 68.8% (confirmed → attended 77.0%) | | |
-| Cancellation rate (latest status) | 6.5% | | |
-| Cost per identified / registration / verified attendee | ₹76 / ₹98 / ₹134 (₹142 per campaign-attributed attendee) | | |
+| Identified external people | 3,600 | 3,625 | 100.7% |
+| Unique registrations | 3,200 | 2,800 | 87.5% |
+| Verified unique external visitors | 2,200 | **2,050** | **93.2%** |
+| Marketing budget | ₹3,00,000 | ₹2,74,000 spent | 91.3% |
 
-**Insights**
+**Approach:**
+1. Rebuild every metric from raw records, using stable IDs and de-duplicated rows.
+2. Find where people are lost between awareness and verified attendance.
+3. Judge campaigns on **cost per verified attendee**, not clicks or registrations.
+4. Size five interventions with explicit, testable assumptions.
+5. Put it all into a product the team can run every day.
 
-- **The largest leak comes after registration.** 875 registered people (31.3%) never became verified attendees: 575 confirmed no-shows, 183 cancelled, 88 waitlisted and never released, 29 stuck at "interested". Only 700 identified people were lost before registering.
-- **The identified-people target was met only because of walk-ins.** On the day before the event the count was 3,500 (97.2%). 125 walk-ins identified at the gate pushed it over 3,600.
-- **Spend went to the wrong audiences.** Paid Social and Creator Partners took 55% of spend but delivered 27% of attributed attendees, with a 50% registration → attendance rate against 69% for the portfolio. Cost per verified attendee was ₹274 and ₹337, against ₹69–₹108 for the other five campaigns.
-- **Matrix result** (volume = registrations vs portfolio average; quality = show rate vs portfolio):
-  - Scale: Campus Ambassadors, College Partnerships.
-  - Grow: Student Referrals, Organic Search, Community Groups.
-  - Fix: Paid Social.
-  - Pause or redesign: Creator Partners.
-- **Behaviour signals** (associations, not causal effects):
-  - Brochure downloaders who registered attended at 74.7%, against 61.9% for those who did not download.
-  - Registrants 31–60 days before the event attended least (63.1%).
-  - Nurture emails went almost only to unregistered people, so their lower conversion reflects targeting, not an email effect.
-- **Recovery pools:**
-  - 275 form abandoners, of whom 115 are contactable (not opted out).
-  - 88 waitlisted registrants.
-  - 60 confirmed registrants lost at the gate (denied or pending, never admitted).
+**Host city (assumption, not from the dataset): Bengaluru.** It has a large concentration of colleges and student clubs, an active campus-ambassador and referral culture, and metro access. Those conditions match the channels that performed best in the data (college partnerships, referrals, ambassadors). No external market statistics are used anywhere in this project.
 
-**Strategy: maximise verified attendance.** Five ranked bets. Impact is the *modeled* number of extra verified attendees; assumptions are shown in the app.
+---
 
-| # | Bet | Low–high (base) | Confidence | Assumed cost |
-|---|---|---|---|---|
-| 1 | O1 Attendance activation for confirmed registrants (D-7 reconfirm, D-1 QR pass and agenda, D-0 reminder; 80/20 holdout) | +59–178 (+119) | Medium | ₹10,000 |
-| 2 | O2 Shift budget to attendance-efficient campaigns (Creator −50%, Paid Social −20%, to Referrals / Organic / College; staged 25%) | +44–363 (+163) | Low | ₹7,000 unspent |
-| 3 | O4 Release the waitlist in waves against forecast no-shows (capacity-capped) | +34–68 (+51) | Medium | ₹2,000 |
-| 4 | O3 Recover abandoned and stalled registrations (saved-form link, A/B) | +10–30 (+20) | Medium | ₹2,000 |
-| 5 | O5 Remove gate friction (QR pre-check, help-desk lane) | +15–45 (+30) | Low | ₹5,000 |
+## 2. Research: what the data says
 
-**Outcome range:**
-
-- Base case: 2,433 verified visitors (+18.7%).
-- Low case: 2,212.
-- Stretch: 2,734.
-- Same ₹3,00,000 budget; the proposed allocation sums exactly to the budget.
-
-**Deliberately not funded:**
-
-- Scaling Paid Social reach.
-- Re-funding Creator Partners as it is.
-- Blanket nurture email to every lead.
-
-## 4. Target users
-
-- **Event-growth manager (primary):** monitors targets, reallocates budget, decides what to scale or stop.
-- **Campaign owners** (four owners in the workbook): run campaigns, log results, own tasks.
-- **Festival lead / reviewer:** reads the Overview and the deck.
-
-## 5. Dataset structure
-
-The workbook has 11 sheets. Rows read are listed below, with the rows used after de-duplicating on stable IDs.
-
-| Sheet | Rows read → used | Key | Notes |
+### Finding 1: the biggest leak is after registration, not before
+| Stage (campaign-identified people) | People | Step conversion | Lost |
 |---|---|---|---|
-| Read me, Field guide | 8, 86 | n/a | Read in full; rules applied below |
-| Event | 1 | n/a | 12–13 Apr 2025, Asia/Kolkata, INR, fictional |
-| Targets | 2 | `effective_at` | Launch plan (15 Jan) → revised plan (15 Mar 2025 09:00 IST) |
-| Campaigns | 7 | `campaign_id` | One channel per campaign |
-| Daily Marketing | 483 → 481 | `activity_id` | 2 import repeats; 4 negative (credit) rows; anonymous counts |
-| People | 3,685 | `person_id` | 3,625 external, 40 internal, 10 staff, 10 test; 3 shared names |
-| Interest and Engagement | 11,650 | `interaction_id` | 8 identified action types |
-| Registrations | 2,840 | `registration_id` | 2,800 external + 40 internal; one registration per person |
-| Registration History | 5,911 → 5,907 | `history_id` | 4 import repeats; full-state versions |
-| Check-ins | 3,390 → 3,370 | `event_id` | 20 repeats; 3,290 admitted + verified events from 2,090 people (2,050 external) |
+| Identified via a campaign | 3,500 | — | — |
+| Engaged (≥1 identified interaction) | 3,500 | 100.0% | 0 |
+| Started the registration form | 3,075 | 87.9% | 425 |
+| Registered | 2,800 | 91.1% | 275 |
+| Confirmed (latest status) | 2,500 | 89.3% | 300 |
+| **Verified attendee** | **1,925** | **77.0%** | **575** |
 
-## 6. Data cleaning and joining methodology
+Plus 125 walk-ins who were verified at the gate without a campaign or registration, giving 2,050 visitors in total.
 
-1. **Read the workbook directly** in the browser with SheetJS. The source file is never modified, and a replacement upload is stored separately.
-2. **Time zone.** Every timestamp is treated as IST wall time and stored on a UTC time line, so day boundaries never depend on the viewer's browser. A selected date means the end of that day in IST.
-3. **De-duplication.** Exact repeats of a stable ID count once. A repeated ID with *different* content is kept once and flagged; the workbook has none.
-4. **Validation.** Required sheets and columns are checked. Rows missing IDs or timestamps are excluded and counted, never imputed. Other checks: orphan foreign keys, history before registration, timestamp ties, check-ins outside event days, check-in/registration person mismatch.
-5. **Joins** use `person_id`, `registration_id` and `campaign_id` only. Names are display labels.
-6. **Person-level model.** For each external person the model holds:
-   - first seen and first-touch campaign
-   - registration with its sorted status history
-   - first verified admission, admission events, days attended, manual-only flag
-   - gate issues
-   - first time of each interaction type
-7. **Status at a date** is the latest history version with `effective_at` at or before the end of that day. Re-confirmation updates the same registration and never adds a person.
-8. **Verified attendance** means at least one check-in with `result = admitted` and `verification = verified`. Denied, pending and unverified rows never count on their own. Repeat admissions are the same person.
-9. **External only.** Internal, staff and test records are excluded from acquisition metrics and reported separately.
+- **875 registered people (31.3%) never became verified attendees.** They break down as:
+  - 575 confirmed but did not attend
+  - 183 cancelled
+  - 88 waitlisted and never released
+  - 29 stuck at "interested"
+- Only **700** campaign-identified people never registered.
+- The single largest step loss is confirmed → attended.
 
-## 7. Metric definitions
+### Finding 2: two campaigns took most of the budget but delivered fewer attendees
+| Campaign | Channel | Spend | Registrations | Verified attendees | Registered → attended | Cost / verified attendee | Quadrant |
+|---|---|---|---|---|---|---|---|
+| Student Referrals | referrals | ₹19,000 | 350 | 275 | 78.6% | **₹69** | Grow |
+| Organic Search | organic | ₹14,000 | 250 | 195 | 78.0% | **₹72** | Grow |
+| College Partnerships | college_partners | ₹31,000 | 450 | 385 | 85.6% | **₹81** | Scale |
+| Community Groups | community | ₹16,000 | 200 | 165 | 82.5% | ₹97 | Grow |
+| Campus Ambassadors | ambassadors | ₹42,000 | 520 | 390 | 75.0% | ₹108 | Scale |
+| Paid Social | paid_social | ₹93,000 | 680 | 340 | 50.0% | **₹274** | Fix |
+| Creator Partners | creators | ₹59,000 | 350 | 175 | 50.0% | **₹337** | Pause / redesign |
 
-These definitions are used identically in the app, the analyst and the deck.
+Paid Social and Creator Partners took **55% of spend** and delivered **27% of attributed attendees**. Half of their registrants did not attend: 240 and 115 of the confirmed no-shows came from these two campaigns.
 
-| Metric | Definition |
+### Finding 3: the identified-people target was met only because of walk-ins
+On 11 April, the day before the event, identified external people stood at **3,500 (97.2%)**. The 125 walk-ins identified at the gate pushed the total to 3,625.
+
+### Finding 4: behaviours associated with attendance (associations, not causal effects)
+| Signal | Registered → attended (did it) | (didn't) | Difference |
+|---|---|---|---|
+| Downloaded the brochure | 74.7% | 61.9% | +12.8 pp |
+| Asked an event question | 79.4% | 68.0% | +11.4 pp |
+| Received nurture email | 69.0% | 68.7% | +0.3 pp |
+
+Nurture emails went almost only to people who had **not** registered: recipients registered at 50%, against 100% of non-recipients. That gap is a targeting effect, not an email effect, and the data has no holdout group to measure email lift.
+
+**Registration timing:** people who registered **31–60 days** before the event attended least (63.1%), against 73.7% for those who registered 8–14 days before.
+
+### Finding 5: people who can be recovered without new acquisition spend
+| Pool | People |
 |---|---|
-| Identified external people | Distinct external `person_id` with `first_seen_at` ≤ end of day (includes walk-ins) |
+| Confirmed registrants who did not attend | 575 |
+| Form starters who never registered | 275, of which 115 have not opted out |
+| Waitlisted, never released | 88 |
+| Registrations stuck at "interested" | 29 |
+| Confirmed registrants denied or pending at the gate, never admitted | 60 (20 others recovered on a later attempt) |
+
+---
+
+## 3. Data sources
+
+**The only data source is `Attendee Dataset.xlsx`,** supplied with the assignment and bundled at `app/public/data/Attendee Dataset.xlsx`. The data is synthetic, and the original file is never modified.
+
+| Sheet | Rows read → used | Key | Contents |
+|---|---|---|---|
+| Read me, Field guide | 8, 86 | — | Rules for using the data (read in full) |
+| Event | 1 | — | Dates, timezone (Asia/Kolkata), currency (INR) |
+| Targets | 2 | `effective_at` | Launch plan (15 Jan) and revised plan (15 Mar 2025, 09:00 IST) |
+| Campaigns | 7 | `campaign_id` | Campaign, channel, owner, planned dates, plan audience/objective |
+| Daily Marketing | 483 → 481 | `activity_id` | Daily spend, impressions, clicks, reach, sessions, form starts |
+| People | 3,685 | `person_id` | 3,625 external + 40 internal + 10 staff + 10 test |
+| Interest and Engagement | 11,650 | `interaction_id` | Identified actions (page visit, brochure, email, opt-out…) |
+| Registrations | 2,840 | `registration_id` | 2,800 external + 40 internal |
+| Registration History | 5,911 → 5,907 | `history_id` | Full-state status versions |
+| Check-ins | 3,390 → 3,370 | `event_id` | Admission attempts: result, verification, source |
+
+No external market data, benchmarks or invented demographics are used. Where the data cannot answer a question (age, college, city, revenue, venue capacity, no-show reasons), the product says so.
+
+---
+
+## 4. Data cleaning and metric definitions
+
+### Cleaning rules (`app/src/data/loadWorkbook.ts`, `app/src/analytics/model.ts`)
+1. **De-duplicate on stable IDs.** Exact repeats from import retries count once: 2 daily rows, 4 history versions and 20 check-ins were removed. A repeated ID with *different* content would be flagged; there are none.
+2. **Join only on IDs** (`person_id`, `registration_id`, `campaign_id`). Names are display labels, and 3 names are shared by different people.
+3. **External people only.** Internal, staff and test records are excluded from acquisition metrics and reported separately.
+4. **Time zone.** Every timestamp is treated as IST. A selected date means the end of that day in IST, so results don't depend on the viewer's browser time zone.
+5. **Registration status at a date** is the latest history version effective at or before that day. A re-confirmation updates the same registration; it is not a new person (36 registrations were cancelled and later re-confirmed).
+6. **Verified attendance** requires a check-in with `result = admitted` and `verification = verified`. The 3,290 verified admission events belong to 2,090 distinct people (2,050 external), so re-entry and second-day admissions are not double-counted.
+7. **Spend** is net (debits less credits) on its posting date. Four negative credit rows are kept. ₹2,500 of credits posted after the event, which is why spend reads ₹2,76,500 on 11 Apr and ₹2,74,000 at the end.
+8. **Anonymous activity** (impressions, clicks, reach, sessions, form starts) is counted only as events. It is never added to person counts, and reach is never summed into unique people.
+9. **Rows missing an ID or timestamp** are excluded and counted, never filled in. There are none in this workbook.
+
+### Metric definitions (used identically in the app, chatbot and deck)
+| Metric | Formula |
+|---|---|
+| Identified external people | Distinct external `person_id` with `first_seen_at` ≤ end of day |
 | Unique registrations | Distinct external `person_id` with a registration created ≤ end of day |
 | Confirmed / cancelled / waitlisted / interested | Latest status version at the date |
-| Cancellation rate | Latest status = cancelled ÷ registrations |
 | Verified unique visitors | Distinct external `person_id` with ≥1 admitted + verified check-in |
-| Verified attendees (registered) | Registered people among verified visitors (campaign-creditable) |
 | Registration conversion | Registrations ÷ identified external people |
 | Registration → attendance | Registered verified attendees ÷ registrations |
-| Net spend | Σ `marketing_spend_inr` (debits − credits), de-duplicated, by posting date |
+| Confirmed → attended | (Latest status confirmed **and** verified) ÷ confirmed |
+| Cancellation rate | Latest status cancelled ÷ registrations |
 | Cost per identified / registration / verified attendee | Cumulative net spend ÷ the matching distinct-person count |
 | Target in force | Target row with the latest `effective_at` ≤ end of day |
-| Cohort views (funnel, campaign table) | People first identified in the range; outcomes measured at range end |
-| Cumulative vs in-range | KPI cards are cumulative to the end date; "new in range" counts flows inside the range |
+| Attribution | First touch: `People.first_campaign_id`. This is identical to `Registrations.campaign_id` for every registration (checked) |
+| Cohort views | People first identified in the selected range, with outcomes measured at the range end |
 
-## 8. Analytics assumptions and attribution
+---
 
-- **Attribution is first touch** (`People.first_campaign_id`). It is identical to `Registrations.campaign_id` for every registration (checked). It records a source relationship, not causal impact.
-- **Walk-ins have no campaign.** Their acquisition cost is *unknown*, not zero. The blended cost per visitor includes them in the denominator; the campaign-attributed figure excludes them.
-- **Anonymous counts are never added to person counts.** These are impressions, clicks, reach, sessions and form starts. Reach is not summed into unique people.
-- **Targets apply by date.** Before 15 Mar 2025 09:00 IST the launch plan applies, and from then the revised plan. Charts step the target line on that date.
-- **Pre-event projection** extends the linear run-rate of the last 14 days to the day before the event. It is labelled as modeled.
-- **Opportunity model.** Every modeled number is derived from observed rates with explicit assumptions:
-  - The share of the gap closed (25 / 50 / 75%).
-  - Marginal cost of extra spend = 1.5–3× the observed average cost.
-  - Recovery rates of 10–30%.
-  - A 70% show-up assumption before attendance exists.
-  - Priority = base impact × confidence (1 / 0.7 / 0.4) ÷ effort (1 / 1.5 / 2.5) ÷ (1 + days-to-signal ÷ 30).
-- **Capacity** is not in the workbook. Waitlist release is conditional on real capacity.
+## 5. Detailed calculations
 
-## 9. Product architecture
+All figures below come from the full period (15 Jan – 20 Apr 2025) unless stated.
+
+### 5.1 Headline KPIs
+| KPI | Calculation | Result |
+|---|---|---|
+| Registration conversion | 2,800 ÷ 3,625 | **77.2%** |
+| Registration → attendance | 1,925 ÷ 2,800 | **68.75%** |
+| Confirmed → attended | 1,925 ÷ 2,500 | **77.0%** |
+| Cancellation rate | 183 ÷ 2,800 | **6.5%** |
+| Cost per identified person | ₹2,74,000 ÷ 3,625 | **₹76** |
+| Cost per registration | ₹2,74,000 ÷ 2,800 | **₹98** |
+| Cost per verified attendee (all visitors) | ₹2,74,000 ÷ 2,050 | **₹134** |
+| Cost per verified attendee (campaign-attributed) | ₹2,74,000 ÷ 1,925 | **₹142** |
+| Budget remaining | ₹3,00,000 − ₹2,74,000 | **₹26,000** |
+| Registration gap to target | 3,200 − 2,800 | **400** |
+| Visitor gap to target | 2,200 − 2,050 | **150** |
+
+### 5.2 Campaign classification (the quadrant matrix)
+- **Volume** = the campaign's registrations, compared with the portfolio average (2,800 ÷ 7 = **400**).
+- **Quality** = the campaign's registered → attended rate, compared with the portfolio rate (**68.75%**).
+
+| | Quality ≥ 68.75% | Quality < 68.75% |
+|---|---|---|
+| **Registrations ≥ 400** | **Scale:** Campus Ambassadors, College Partnerships | **Fix:** Paid Social |
+| **Registrations < 400** | **Grow:** Student Referrals, Organic Search, Community Groups | **Pause / redesign:** Creator Partners |
+
+### 5.3 Pre-event projection (example: as of 20 March 2025)
+- Registrations to date: **1,778**. Registrations in the last 14 days ÷ 14 = **35.9 per day**.
+- Projected by the day before the event = 1,778 + 35.9 × days left ≈ **2,568**, about **632 short** of 3,200.
+- This is a linear run-rate forecast, labelled as modeled in the product.
+
+### 5.4 Opportunity sizing (modeled incremental verified attendees)
+
+**O1: attendance activation for confirmed registrants**
+- Lagging campaigns' confirmed → attended rates: Paid Social 58.6% (580 confirmed), Creator Partners 60.3% (290 confirmed).
+- Other campaigns: 1,410 ÷ 1,630 = **86.5%**.
+- Full gap = 580 × (86.5% − 58.6%) + 290 × (86.5% − 60.3%) ≈ **238 people**.
+- Closing 25% / 50% / 75% of the gap gives **+59 / +119 / +178**.
+
+**O2: shift budget to attendance-efficient campaigns**
+- Freed: Creator Partners −50% (₹29,500) and Paid Social −20% (₹18,600), totalling **₹48,100**.
+- Lost at the donors' average cost: 29,500 ÷ 337.1 + 18,600 ÷ 273.5 ≈ **156 attendees**.
+- Recipients (Grow/Scale campaigns below the portfolio cost per attendee): blended cost ₹1,22,000 ÷ 1,410 = **₹86.5**.
+- Added money = ₹48,100 freed + ₹7,000 of unspent budget = **₹55,100**.
+- Diminishing-returns assumption: the marginal cost of new attendees is 2× the average (base case), 3× (low) or 1.5× (high).
+- Base case gained: 55,100 ÷ (86.5 × 2) ≈ 318.
+- Net: 318 − 156 = **+163** (low **+44**, high **+363**).
+
+**O3: recover abandoned and stalled registrations**
+- Contactable pool: 115 form abandoners + 29 stuck "interested" = 144.
+- Recovery rate of 10% / 20% / 30%, then attendance at 68.75%, gives **+10 / +20 / +30**.
+
+**O4: release the waitlist**
+- 88 waitlisted, released at 50% / 75% / 100%, then attendance at 77.0%, gives **+34 / +51 / +68**. This is capped by real venue capacity.
+
+**O5: remove gate friction**
+- 60 people lost at the gate, recovered at 25% / 50% / 75%, gives **+15 / +30 / +45**.
+
+**Scenario totals (verified visitors):**
+- **Low:** 2,050 + 59 + 44 + 34 + 10 + 15 = **2,212**
+- **Base:** 2,050 + 119 + 163 + 51 + 20 + 30 = **2,433** (+18.7%, clears the 2,200 target)
+- **Stretch:** 2,050 + 178 + 363 + 68 + 30 + 45 = **2,734**
+
+### 5.5 Proposed budget allocation (base case, ₹3,00,000)
+The freed ₹48,100 and ₹7,000 of unspent budget go to the three cheapest-attendee campaigns, split by their verified attendees (rounded to ₹500).
+
+| Line | Actual 2025 | Proposed | Change |
+|---|---|---|---|
+| College Partnerships | ₹31,000 | ₹56,000 | +₹25,000 |
+| Student Referrals | ₹19,000 | ₹36,500 | +₹17,500 |
+| Organic Search | ₹14,000 | ₹26,500 | +₹12,500 |
+| Campus Ambassadors | ₹42,000 | ₹42,000 | — |
+| Community Groups | ₹16,000 | ₹16,000 | — |
+| Paid Social | ₹93,000 | ₹74,500 | −₹18,500 |
+| Creator Partners | ₹59,000 | ₹29,500 | −₹29,500 |
+| O1 reminders (₹4 × 2,500 confirmed) | — | ₹10,000 | new |
+| O4 waitlist release | — | ₹2,000 | new |
+| O3 registration recovery | — | ₹2,000 | new |
+| O5 gate help desk | — | ₹5,000 | new |
+| **Total** | **₹2,74,000** | **₹3,00,000** | = approved budget |
+
+---
+
+## 6. Assumptions
+
+| # | Assumption | Where used | Why it is reasonable / how to validate |
+|---|---|---|---|
+| A1 | First-touch campaign = acquisition source | All campaign metrics | The workbook records one source per person, identical in People and Registrations. Describes a relationship, not cause and effect |
+| A2 | Walk-ins have unknown (not zero) acquisition cost | Cost per visitor | No campaign is recorded for them |
+| A3 | Lagging campaigns can close 25–75% of the gap to other campaigns' show rate | O1 | Validate with an 80/20 reminder holdout |
+| A4 | Marginal cost of extra spend is 1.5–3× the observed average | O2 | The data has one spend level per campaign, so there's no response curve. Validate with a staged 25% shift |
+| A5 | 10–30% of contactable form abandoners complete registration | O3 | Not observed. Validate with an A/B test of the recovery message |
+| A6 | Venue capacity allows releasing the waitlist | O4 | Capacity is not in the workbook. Release in waves and stop at capacity |
+| A7 | 25–75% of gate losses are recoverable | O5 | Denial reasons are not recorded; some denials may be legitimate |
+| A8 | Messaging costs about ₹4 per confirmed registrant (3 messages), help desk ₹5,000, recovery or waitlist ₹2,000 each | Budget plan | Planning estimates, labelled in the product |
+| A9 | Before the event, show-up is assumed at 70% | Pre-event opportunity sizing only | No attendance exists before 12 April |
+| A10 | The five levers add up with limited overlap | Scenario totals | They act on different people. O1 and O4 both depend on show-up, so they may partly overlap |
+| A11 | Host city = Bengaluru | Deck framing only | Not in the dataset. No figures depend on it |
+
+---
+
+## 7. Prioritization framework
 
 ```
-Attendee Dataset.xlsx ──► data/loadWorkbook.ts   (SheetJS parse, schema checks, ID de-dup, IST times, audit)
-                      ──► analytics/model.ts     (stable-ID joins → person facts, data-quality findings)
-                      ──► analytics/metrics.ts   (snapshot, funnel, campaigns, channels, trend, segments, quality, pools)
-                      ──► analytics/opportunities.ts (bottleneck, 5 opportunities, deprioritised, budget allocation)
-                      ──► analytics/segments.ts  (audience segments for campaign targeting)
-        ├── pages/* (Overview, Analytics, Campaign Manager, Analyst, Data) — presentation only
-        ├── analyst/engine.ts (intent router over the functions above) + analyst/gemini.ts (optional)
-        ├── deck/Deck.tsx (3 slides, same functions, inline SVG)
-        └── store/workspace.ts (local campaigns, overlays, experiments, tasks, activity)
-                 └── localStorage always · store/supabase.ts when configured
-api/analyst.ts (Vercel function) + api/_gemini.ts — Gemini call with the key on the server only
+Priority score = Base incremental verified attendees
+               × Confidence weight   (High 1.0 · Medium 0.7 · Low 0.4)
+               ÷ Effort weight       (Low 1.0 · Medium 1.5 · High 2.5)
+               ÷ (1 + days to first signal ÷ 30)
 ```
 
-Calculations live only in `src/analytics`. Pages hold no KPI logic and no hardcoded values.
+| Rank | Opportunity | Base impact | Confidence | Effort | Days to signal | Score |
+|---|---|---|---|---|---|---|
+| 1 | O1 Attendance activation for confirmed registrants | +119 | Medium | Low | 7 | **67.5** |
+| 2 | O2 Shift budget to attendance-efficient campaigns | +163 | Low | Medium | 14 | **29.6** |
+| 3 | O4 Release the waitlist against forecast no-shows | +51 | Medium | Low | 7 | **28.9** |
+| 4 | O3 Recover abandoned and stalled registrations | +20 | Medium | Low | 3 | **12.7** |
+| 5 | O5 Remove gate friction | +30 | Low | Medium | 1 | **7.7** |
 
-**Stack and tools.** All are free tier.
+*Example: O1 = 119 × 0.7 ÷ 1.0 ÷ (1 + 7/30) = 67.5.*
 
-| Area | Tools |
-|---|---|
-| App | React 19, TypeScript, Vite 8, Tailwind CSS 4, Recharts 3, lucide-react |
-| Data | SheetJS `xlsx` 0.18.5 from npm, used only for local files |
-| Persistence | `@supabase/supabase-js` (optional) |
-| Hosting and AI | Vercel Hobby; Google AI Studio Gemini API free tier (optional) |
-| Verification | `tsx` for the verification scripts; Python with pandas and PyMuPDF for the independent check and PDF review |
-| Deck export | Headless Chrome / Edge |
+### Decision rules (scale / change / stop)
+| Bet | Scale | Change | Stop |
+|---|---|---|---|
+| O1 | Reconfirmation ≥ 85% and treatment − holdout attendance ≥ +5 pp | +1 to +5 pp: change timing, add a QR pass | ≤ +1 pp after 7 days |
+| O2 | Recipient marginal cost per confirmed registrant ≤ 2× its average | 2–3×: cap spend, test new creative | > 3×, or recipient show rate drops below portfolio |
+| O3 | Completion ≥ 20% within 72 h | 8–20%: change timing or copy | < 8%, or opt-outs > 5% |
+| O4 | Acceptance ≥ 60% with no capacity breach | 30–60%: release earlier | Capacity alert |
+| O5 | Lost-at-gate < 1% on day 1 | 1–3%: add staff to the worst gate | — (operational) |
 
-**Colour system.** Cobalt `#2457D6` is the primary colour and coral `#F28C6B` is the only accent. The palette was validated for colour-vision deficiency. Details are in `docs/design-reference.md`.
+### Deliberately not funded
+- **Scaling Paid Social reach:** 34% of spend for 18% of attendees, with a 50% show rate.
+- **Re-funding Creator Partners as it is:** ₹337 per attendee, the highest of all campaigns.
+- **Blanket nurture email to every lead:** no measurable lift and a selection bias. Send only to form starters, with a holdout.
 
-## 10. AI analyst implementation
+---
 
-- **Local engine** (`src/analyst/engine.ts`). It parses entities (campaign names and aliases, channels, local campaign names), dates ("as of 31 March", "in February", "before the event", "last week") and metrics (16). It routes to 25+ analysis handlers:
-  - targets and run-rate, funnel, budget, pause / redesign, channel, next 7 days
-  - opportunities, what we would not fund, compare, campaign profile, what-if budget shifts, metric lookup
-  - engagement signals, timing, no-shows and gate quality, status
-  - local campaigns, tasks, definitions, data quality
-  - follow-ups: "why?", "how confident?", "break it down"
-- **Response structure.** Every response has: summary, facts, evidence table, observed facts, hypotheses / model, data limits, metrics used, date range, confidence, actions and follow-ups.
-- **Context.** The last answer and its focus campaigns carry into follow-ups ("why?", "and creator partners?").
-- **Honesty.**
-  - Questions outside the data are answered with "the workbook cannot answer this" plus what *is* available. This covers demographics, colleges, city, revenue, sponsorship, satisfaction, capacity, no-show reasons, other editions and creatives.
-  - Unrecognised questions get "I could not map that…". The analyst never guesses a number.
-  - Before the event, attendance metrics are reported as not measurable.
-- **Execution.** Actions open a confirmation step before anything changes:
-  - campaign drafts open the editable campaign form
-  - tasks and plan-status changes open a confirm dialog
-  - "Open campaign" navigates to the campaign
-  - Applied actions are marked as applied and logged.
-- **Answer-as-of date.** Setting a pre-event date gives pre-event advice and projections.
-- **Optional Gemini (free tier).** When `GEMINI_API_KEY` is set on the server:
-  - Gemini rewrites the local answer into a short narrative.
-  - It receives the computed answer and a compact data pack, and is instructed to use only those numbers.
-  - The client runs a grounding check and flags any number in the narration that does not appear in the supplied data.
-  - The key is never sent to the browser: calls go through `api/analyst.ts` (Vercel) or the Vite dev middleware.
-- **Tests.** `npm run test:analyst` runs 30 questions, including follow-ups and unanswerable ones.
+## 8. The product
 
-## 11. Campaign Manager functionality
+| Page | Purpose | Main contents |
+|---|---|---|
+| **Growth Overview** | Are we on track, and what next? | 4 primary KPIs plus 6 secondary KPIs vs the dated target; acquisition pace (event days marked); funnel; target attainment; **primary friction point**; campaign ledger; channel contribution; recommended next action |
+| **Acquisition Analytics** | Why, and where? | Tabs: **Funnel & Status** (stage inspector with numerator, denominator, conversion and loss), **Campaigns & Spend** (matrix, conversion rates, spend efficiency, channels), **Cohorts & Quality** (behaviour signals, timing, attendance quality, recovery pools), **Prioritized Strategy** (ranked opportunities, budget plan, deprioritized ideas) |
+| **Campaign Manager** | Execute and track | Searchable list of 7 workbook campaigns plus local **simulated** campaigns; detail pane with plan status, proposed budget vs actual spend, target, experiment plan (hypothesis, leading indicator, scale and stop rules); experiments; tasks (owner, due date, overdue); activity log. Pause, archive and launch actions are confirmed |
+| **Growth Analyst** | Ask and act | Chatbot over the same data (see section 9) |
+| **Data audit** | Trust | Rows read and used, data-quality findings and how each was handled, definitions, targets, workbook import, workspace reset |
 
-**Campaigns**
-- **Source vs local.** Source campaigns are labelled *workbook · read-only results*. Local campaigns are labelled *created in this app · simulation*.
-- **Source campaigns:**
-  - plan status (active / paused / archived / completed)
-  - proposed budget vs actual spend
-  - notes
-  - draft a follow-up campaign
-  - record an experiment
-  - ask the analyst
-- **Local campaign form:**
-  - name, owner, channel (source channels or new ones)
-  - audience segment from workbook-defined segments, shown with live sizes
-  - objective, proposed budget, start and end dates
-  - target metric and value
-  - notes
-- **Local campaign lifecycle:** save draft → launch (local) → pause / resume → complete → archive / restore.
-- **Results and budget.** Log results (spend, registrations, attendees) per local campaign; budget used and cost per attendee are computed from them. Draft and active proposed budgets are compared with the unspent approved budget.
+**Shared controls:**
+- Phase selector (full period, each target plan, pre-event, event days, post-event), date range, campaign and channel filters, active-filter chips.
+- **Import workbook** recomputes everything from a new file.
+- **Export** downloads a campaign CSV for the current filters, or a workspace JSON backup.
 
-**Experiments and tasks**
-- **Experiments:** hypothesis, metric, control and variant, dates, status, control and variant results, difference, decision (scale / change / stop), learning.
-- **Tasks:** owner, due date, linked campaign, status, overdue flag. Tasks are created manually or from the analyst.
-- **Activity log:** every change is recorded.
-- **No real sends.** Launching never sends emails, posts or ads. This is stated in the form.
+**Persistence:** campaigns, plan changes, experiments and tasks are saved in the browser, and in **Supabase** when configured, so they survive reloads.
 
-**Persistence**
-- The workspace is saved in localStorage and survives reloads (tested).
-- With Supabase configured, it also syncs to the `workspace_state` table, with a debounced upsert and newest-wins on load.
+**Design:** a two-colour system, cobalt `#2457D6` (primary) and coral `#F28C6B` (attention only), with white and blue-grey neutrals. It was checked for colour-blind safety, and every chart value carries a text label.
 
-## 12. Setup and execution
+---
 
-**Prerequisites:** Node 20+ (tested on 24) and npm. Python 3 with pandas is needed only for the optional independent check.
+## 9. Growth Analyst (chatbot)
+
+**How it works:**
+1. The question is parsed for **metrics** (16 supported), **campaigns** (names and aliases), **dates** ("as of 31 March", "in February", "before the event") and **intent** (around 30 analysis types).
+2. The matching function runs over the **same calculation code as the dashboard**. Every number is computed; none is generated by a language model.
+3. Each answer is laid out as:
+   - **conclusion**
+   - **supporting metrics** (table)
+   - **interpretation** in three boxes: *Observed in the workbook* / *Forecast or hypothesis* / *Limits of the data*
+   - **recommended next step**
+   - **source metrics** and the **date range** used
+4. **Optional Gemini** (`gemini-3.8-flash`, free tier) only rewrites the answer as a short narrative. The API key stays on the server (Vercel function), and the app checks that every number Gemini writes exists in the computed data; any that doesn't is flagged.
+
+**Coverage of the brief:**
+
+| Requirement | How it is met | Example |
+|---|---|---|
+| Understand the data | Reads live metrics, targets, budgets, tasks and campaign status | "How much budget is left?" gives ₹26,000 of ₹3,00,000 |
+| Analyse and diagnose | Comparisons, rankings, funnel bottleneck, trends, owners, audiences | "Where are we losing people in the acquisition funnel?" |
+| Recommend actions | Budget, pause/redesign, next 7 days, what-if budget shifts | "Which campaign should receive more budget?" gives Student Referrals at ₹69 per attendee |
+| Connect to execution | Action buttons (create task, draft campaign, change plan status) open a **confirmation** first; results appear in Campaign Manager | Pause/redesign answer, then Create task, then Confirm |
+| Handle uncertainty | Says what is missing instead of guessing | "Which age group attends most?" and "What is the ROI of paid social?" (revenue not in the data, gives the closest metric) |
+| Follow-ups | Remembers the campaigns in focus | "why?", then "and paid social?", then "how confident is this?" |
+| Changed data | Recomputes from an imported workbook | With Creator Partners spend set to ₹0, cost per attendee goes from ₹134 to ₹105 |
+
+---
+
+## 10. Setup instructions
+
+### Run locally
+**Requirements:** Node.js 20+ (tested on 24) and npm.
 
 Install dependencies and start the dev server:
-
 ```powershell
 cd app
 ```
-
 ```powershell
 npm install
 ```
-
 ```powershell
 npm run dev
 ```
-
 Then open:
-
 - the app: http://localhost:5173
-- the deck: http://localhost:5173/deck.html (append `?name=Your%20Name&city=Bengaluru` to set the author line)
+- the deck: http://localhost:5173/deck.html (add `?name=Your%20Name` to set the author line)
 
-Other commands:
+The product works fully **without any keys**.
 
+### Optional: Gemini and Supabase (free tiers)
+Create `app/.env.local` (template in `app/.env.example`):
+```
+GEMINI_API_KEY=your-key            # Google AI Studio; server-side only, never prefix with VITE_
+GEMINI_MODEL=gemini-3.8-flash
+VITE_SUPABASE_URL=https://xxxx.supabase.co
+VITE_SUPABASE_ANON_KEY=your-anon-public-key   # never the service_role key
+VITE_WORKSPACE_ID=campusfest-2025
+```
+
+For Supabase, first run [`supabase/schema.sql`](supabase/schema.sql) in the project's SQL editor. It creates the table, the row-level-security policies and the table grants.
+
+### Deploy (Vercel Hobby, free)
+1. Push the repository to GitHub.
+2. In Vercel, choose **Add New → Project**, import the repository and set **Root Directory = `app`**.
+3. Add the five environment variables above, then **Deploy**.
+4. `app/api/analyst.ts` becomes a serverless function automatically; `/deck` serves the deck.
+
+### Useful commands (inside `app/`)
 | Command | What it does |
 |---|---|
-| `npm run build` | Type-check and production build to `app/dist` (two entries: app and deck) |
-| `npm run preview` | Serve the production build |
-| `npm run verify` | Print KPIs computed by the app's own modules (optionally pass another workbook path) |
-| `npm run test:analyst` | Run the analyst question battery |
-| `npm run deck:pdf` | Export the 3-slide PDF to `deliverables/` (dev server must be running; uses local Chrome / Edge) |
-| `node scripts/screenshots.mjs` | Regenerate README screenshots |
-| `python scripts/validate_workbook.py` | Independent pandas check, run from the repository root |
+| `npm run build` | Type-check and production build |
+| `npm run verify` | Print all KPIs computed by the app's own modules (optional workbook path) |
+| `npm run test:analyst` | Run the chatbot question battery |
+| `npx tsx scripts/brief-check.ts` | Check the chatbot against the brief's requirements |
+| `npm run deck:pdf` | Export the 3-slide deck to PDF (dev server must be running) |
 
-**Optional configuration** (copy `app/.env.example` to `app/.env.local`):
-- `GEMINI_API_KEY`: a free key from Google AI Studio, which enables Gemini narration. `GEMINI_MODEL` defaults to `gemini-3.8-flash`.
-- `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`: create a free Supabase project and run `supabase/schema.sql` in its SQL editor first.
+---
 
-**Deploy to Vercel (Hobby, free):**
-1. Push the repository to GitHub.
-2. In Vercel, choose **New Project**, import the repository and set **Root Directory = `app`**. The framework is detected as Vite; `app/vercel.json` sets build and output.
-3. Optionally add `GEMINI_API_KEY` and the Supabase variables under Environment Variables.
-4. Deploy. `api/analyst.ts` becomes a serverless function automatically. `/deck` rewrites to the deck.
+## 11. Tools used
 
-**Changing the data.** Choose **Import workbook** (top bar or sidebar). A replacement with the same sheets and columns recomputes every KPI, chart, opportunity, budget line and analyst answer. Invalid files are rejected with a specific message, and the previous data stays loaded.
+| Area | Tool | Plan |
+|---|---|---|
+| Frontend | React 19, TypeScript, Vite 8, Tailwind CSS 4 | Open source |
+| Charts and icons | Recharts 3, lucide-react | Open source |
+| Excel parsing | SheetJS `xlsx` 0.18.5 | Open source (npm) |
+| Database (optional) | Supabase, `@supabase/supabase-js` | Free tier |
+| AI narration (optional) | Google Gemini API (`gemini-3.8-flash`) via Google AI Studio | Free tier |
+| Hosting and serverless function | Vercel | Hobby (free) |
+| Verification | Python 3 with pandas and openpyxl (independent KPI check); `tsx` scripts | Open source |
+| Deck export and review | Headless Chrome (print to PDF), PyMuPDF | Free |
+| Development assistant | Claude Code (Anthropic) | — |
+
+**What was reused, modified and verified:**
+- **Reused:** no templates. Open-source libraries only.
+- **Modified:** the code started from the Vite React-TS starter; all application code was written for this project.
+- **Verified:**
+  - All headline KPIs and per-campaign figures were checked against an independent pandas script and match exactly.
+  - Every screen was tested in the browser at 1440 px and 900 px.
+
+---
+
+## 12. Testing and verification
+
+- **KPI accuracy:** the app's TypeScript calculations and an independent pandas script give identical results: 3,625 / 2,800 / 2,050 / ₹2,74,000 / 68.75% / 77.0%, and every campaign's spend, registrations, attendees and cost.
+- **Chatbot:** 26 reference questions (including follow-ups and unanswerable ones) all go to the correct analysis.
+- **Changed data:**
+  - A modified workbook recomputes every view and answer.
+  - A file missing a sheet is rejected with a specific message, and the previous data stays loaded.
+- **Workflows tested in the browser:**
+  - Filters, phases and chips.
+  - Analytics tabs and the stage inspector.
+  - Campaign search; pause, archive and restore with confirmations; plan editing; simulated results.
+  - Chatbot task creation (cancel adds nothing, confirm adds one); campaign drafts.
+  - Persistence across reloads; import and export.
+- **Layout:** checked for clipping and overflow at 1440 px and 900 px.
+
+---
 
 ## 13. Known limitations
 
-- **Data limits.** One synthetic edition only. There are no demographics, colleges, geography, revenue, capacity, no-show reasons, creative-level data or randomised experiments. The analyst refuses these questions instead of inventing answers.
-- **Attribution** is first touch only; multi-touch paths are not recorded. Campaign comparisons are descriptive, not causal.
-- **Modeled impacts** depend on stated assumptions (marginal cost multiplier, recovery and closure rates). Each needs the experiment listed with it. O1 and O4 both act on show-up and may partly overlap.
-- **Analyst scope.** The local analyst is rule-based. Phrasings far outside its intents return an honest "could not map" rather than an answer. Gemini narration improves wording, not coverage of the underlying data.
-- **Local campaigns are simulations.** Their results are entered by the team. Nothing is sent to ad, email or social platforms.
-- **Persistence.** localStorage is per browser. Supabase sync is one JSON document per workspace with last-write-wins and a demo row-level-security policy (anon read/write), which is not suitable for production without Supabase Auth.
-- **Deployment is not live.** The Vercel deployment and Supabase project must be created under your own free accounts. This repository contains the config, but no live URL was provisioned.
-- **Deck format.** The deck is an HTML deck exported to a vector PDF. It is not a `.pptx`, and editing means changing `app/src/deck/Deck.tsx` and re-exporting.
-- **Deck author and city.** The author name is a placeholder (`?name=`), and the host city (Bengaluru) is an assumption that is not in the dataset.
-- **Bundle size.** SheetJS 0.18.5 (npm) has a published prototype-pollution advisory for untrusted files. It is acceptable here because only the bundled workbook or a file the user chooses is read, but the package should move to the SheetJS CDN build for production. The main bundle is about 600 kB and has not been code-split.
-
-## 14. Future roadmap
-
-1. Event-day live mode: streaming check-ins, gate health, day-2 activation triggers.
-2. An attendance-risk score per registrant (brochure download, questions, timing, campaign) to target reminders.
-3. Real channel integrations (WhatsApp / email providers) behind the existing launch flow, with send logs feeding back as results.
-4. Supabase Auth with per-team row-level security, and multi-user task assignment and notifications.
-5. Multi-edition benchmarks once a second festival exists, to replace modeled assumptions with observed lift.
-6. Experiment analysis built into the app: sample size, confidence intervals, sequential stopping.
-7. Code-split the bundle and move SheetJS to its maintained CDN distribution.
-
-## Verification performed
-
-- **Independent KPI check.** `scripts/validate_workbook.py` (pandas) and `npm run verify` (app modules) produce identical figures: 3,625 / 2,800 / 2,050 / ₹2,74,000 / 68.75% / 77.0%, and all per-campaign spend, registrations, attendees and costs.
-- **Filters.** Campaign, channel and date presets were tested in the browser. Pre-event dates show "not observable" for attendance metrics, with projections labelled as modeled.
-- **Analyst workflow.** Question → evidence → confirmed task → follow-up "why?" with retained context → what-if scenario → campaign draft reviewed and saved → launched → result logged → state persisted across reload.
-- **Changed and broken workbooks.** A modified workbook (Creator Partners spend set to 0) recomputes spend (₹2,15,000) and costs. A workbook missing the Check-ins sheet is rejected with "Workbook is missing sheet(s): Check-ins."
-- **Build and type check.** `tsc -b` and `vite build` pass.
-- **Deck.** The PDF was rendered and reviewed page by page; it has exactly 3 slides.
-
-## Reuse and attribution
-
-All code was written for this submission with an AI coding assistant (Claude Code), then reviewed and verified as described above. No templates were reused. The two reference decks informed visual style only; none of their content was copied. Open-source libraries are listed in `app/package.json`.
+1. **One synthetic edition.** There's no history from other years, so every uplift is modeled and must be validated with the listed experiments.
+2. **Missing data.** The workbook has no demographics, college names, city, revenue or ticket price, venue capacity, no-show reasons or creative-level data. The product refuses to invent these.
+3. **Attribution is first-touch only.** Campaign comparisons describe what happened; they are not causal proof.
+4. **No spend-response curve** (one spend level per campaign), so marginal cost is assumed at 1.5–3× the average.
+5. **The chatbot is rule-based over computed functions.** It covers around 30 analysis types and 16 metrics; unusual phrasings get an honest "could not map this question" rather than a guess. Gemini improves wording, not data coverage, and the free tier is sometimes overloaded, in which case the full local answer still shows.
+6. **Simulated campaigns** are local plans. Launching does not send real emails, posts or ads, and their results are entered by the team.
+7. **Persistence:** localStorage is per browser. Supabase sync stores one JSON document per workspace (last write wins) with a demo access policy, which is not production-grade without Supabase Auth.
+8. **Deck format:** the deck is HTML exported to a vector PDF, not an editable `.pptx`. The author name and host city are set by URL parameters, and the city is an assumption.
+9. **Security note:** SheetJS 0.18.5 from npm has a published advisory for malicious files. That is acceptable here, since only the bundled or user-chosen workbook is parsed, but a production version should use the SheetJS CDN build.
